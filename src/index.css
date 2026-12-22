@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { @apply bg-niebla text-tinta font-texto; }
+h1, h2, h3 { @apply font-titulo; }
+:focus-visible { outline: 3px solid #F2A541; outline-offset: 2px; }
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}
