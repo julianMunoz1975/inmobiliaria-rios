@@ -4,6 +4,24 @@ Sistema de punta a punta para una administración de edificios (Uruguay, españo
 pedidos de copropietarios → órdenes de trabajo → depósito y compras → liquidación mensual
 por coeficiente → cobranzas. Datos 100 % sintéticos; alias del cliente, sin contacto con el negocio real.
 
+## Estado de la entrega (2026-12-22)
+
+- **Previsualización funcionando contra Supabase real:** https://inmobiliaria-rios.vercel.app
+  (ya no es modo demo: muestra pantalla de ingreso Supabase Auth).
+- **Proyecto Supabase real creado:** `inmobiliaria-rios`, región `sa-east-1` (América del Sur,
+  São Paulo), URL `https://zsmzszmvnuuobsveidck.supabase.co`.
+- **SQL ejecutado OK en el SQL Editor** del proyecto: las 9 migraciones + cuentas de prueba
+  (`usuarios_prueba.sql`) + `seed.sql` + `tests/verificacion.sql`, sin errores.
+- **Variables en Vercel cargadas** (Production + Preview) y producción redesplegada:
+  `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` (solo clave pública/publishable;
+  ninguna clave secreta en el repo ni en el frontend).
+- **Ingreso verificado en vivo** con la cuenta de administración de prueba: sesión iniciada
+  con rol Administración y datos reales de la semilla (4 edificios, 35 pedidos, 140 pagos
+  con recibo desde `0001`).
+- **Repositorio compartido:** Kodarvia (@kodarvia, `partners@kodarvia.com`) invitada como
+  colaboradora de https://github.com/julianMunoz1975/inmobiliaria-rios — invitación
+  pendiente de aceptación por su parte.
+
 ## Stack
 
 - **React 18 + Vite + Tailwind CSS** (identidad: `#17324D #4F6D8A #E9EEF2 #F2A541 #B33A3A #2E7D5B #1B1F24`,
@@ -24,24 +42,25 @@ npm run build
 ```
 
 Sin variables de Supabase, la app corre en **modo demo** con la semilla sintética
-(`src/domain/semilla.js`) para poder verse en la previsualización. Con variables, el ingreso
-es Supabase Auth (sin registro público), el rol sale de la tabla `perfiles` y las pantallas
-leen/escriben en Postgres con RLS por rol (escrituras por RPC transaccionales).
+(`src/domain/semilla.js`). Con variables, el ingreso es Supabase Auth (sin registro
+público), el rol sale de la tabla `perfiles` y las pantallas leen/escriben en Postgres
+con RLS por rol (escrituras por RPC transaccionales). La previsualización publicada
+(https://inmobiliaria-rios.vercel.app) ya corre con variables, contra Supabase real.
 
 ### Proyecto Supabase de esta entrega
 
-- Proyecto gratuito propio `inmobiliaria-rios`, región `sa-east-1` (América del Sur).
+- Proyecto gratuito propio `inmobiliaria-rios`, región `sa-east-1` (América del Sur,
+  São Paulo), creado el 2026-12-22.
 - URL: `https://zsmzszmvnuuobsveidck.supabase.co`
-- En Vercel (Production + Preview): `VITE_SUPABASE_URL` con esa URL y
+- En Vercel (Production + Preview) ya están cargadas `VITE_SUPABASE_URL` con esa URL y
   `VITE_SUPABASE_PUBLISHABLE_KEY` con la clave publishable del proyecto
-  (Project Settings → API Keys). También se aceptan los nombres
-  `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` de la
-  integración Supabase-Vercel. La clave `service_role` nunca va en Vercel
-  para el frontend ni en el repo.
-- Instalación de la base en un solo paso: pegar
-  `supabase/instalar-en-sql-editor.sql` en el SQL Editor del panel y ejecutar.
-  Incluye las 9 migraciones en orden, las cuentas de prueba, el seed y la
-  verificación de conteos.
+  (Project Settings → API Keys), y producción fue redesplegada. También se aceptan los
+  nombres `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` de la integración
+  Supabase-Vercel. La clave `service_role` nunca va en Vercel para el frontend ni en el repo.
+- La base ya fue instalada ejecutando `supabase/instalar-en-sql-editor.sql` en el SQL
+  Editor del panel (2026-12-22, sin errores): incluye las 9 migraciones en orden, las
+  cuentas de prueba, el seed y la verificación de conteos. Para recrearla en otro
+  proyecto, pegar ese mismo archivo en el SQL Editor y ejecutar.
 
 ## Supabase: esquema, RLS y semilla
 
@@ -130,8 +149,14 @@ de `supabase/` y se verifican contra el proyecto Supabase real (ver `supabase/RE
 
 ## Entrega
 
-- Repositorio GitHub compartido con `partners@kodarvia.com`, este README, archivos SQL,
-  `.env.example` y URL de previsualización en Vercel funcionando.
+- Repositorio: https://github.com/julianMunoz1975/inmobiliaria-rios — Kodarvia
+  (@kodarvia, `partners@kodarvia.com`) invitada como colaboradora el 2026-12-22,
+  invitación pendiente de aceptación.
+- Previsualización: https://inmobiliaria-rios.vercel.app funcionando contra el proyecto
+  Supabase real `inmobiliaria-rios` (`sa-east-1`), con ingreso verificado (administración,
+  4 edificios, 35 pedidos, 140 pagos).
+- Este README, archivos SQL en `supabase/` y `.env.example` (solo nombres y valores de
+  prueba; sin claves secretas).
 - Plazos del encargo: cierre de postulaciones 2026-12-28, asignación prevista 2026-12-29,
   entrega prevista 2027-01-19 (asignación + 21 días), avance funcional hacia el día 11.
 - Dudas de alcance: `partners@kodarvia.com` (nunca al cliente).
