@@ -25,7 +25,23 @@ npm run build
 
 Sin variables de Supabase, la app corre en **modo demo** con la semilla sintética
 (`src/domain/semilla.js`) para poder verse en la previsualización. Con variables, el ingreso
-es Supabase Auth y los datos viven en Postgres con RLS.
+es Supabase Auth (sin registro público), el rol sale de la tabla `perfiles` y las pantallas
+leen/escriben en Postgres con RLS por rol (escrituras por RPC transaccionales).
+
+### Proyecto Supabase de esta entrega
+
+- Proyecto gratuito propio `inmobiliaria-rios`, región `sa-east-1` (América del Sur).
+- URL: `https://zsmzszmvnuuobsveidck.supabase.co`
+- En Vercel (Production + Preview): `VITE_SUPABASE_URL` con esa URL y
+  `VITE_SUPABASE_PUBLISHABLE_KEY` con la clave publishable del proyecto
+  (Project Settings → API Keys). También se aceptan los nombres
+  `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` de la
+  integración Supabase-Vercel. La clave `service_role` nunca va en Vercel
+  para el frontend ni en el repo.
+- Instalación de la base en un solo paso: pegar
+  `supabase/instalar-en-sql-editor.sql` en el SQL Editor del panel y ejecutar.
+  Incluye las 9 migraciones en orden, las cuentas de prueba, el seed y la
+  verificación de conteos.
 
 ## Supabase: esquema, RLS y semilla
 
@@ -43,14 +59,15 @@ En `supabase/`:
   140 pagos con recibo desde `0001`, 6 comandos (5 aplicados, 1 rechazado), 2 propuestas
   (pendiente y rechazada), 1 cierre y 1 propuesta de ajuste.
 
-Aplicar con Supabase CLI (`supabase db push` + `psql -f supabase/seed.sql`) o pegando los SQL
-en el editor SQL del panel de Supabase, en orden.
+Aplicar con Supabase CLI (`supabase db push` + `psql -f supabase/seed.sql`) o pegando
+`supabase/instalar-en-sql-editor.sql` (todo concatenado en orden) en el SQL Editor del panel.
 
 ### Cuentas de prueba (una por rol)
 
-Crearlas en Supabase Auth (Authentication → Users → Add user, con «Auto Confirm» para no
-depender de confirmación por correo; sin recuperación por correo) y asignar el rol en la
-tabla `perfiles` desde SQL — el rol no se elige ni se cambia desde ningún formulario público:
+Las crea `supabase/usuarios_prueba.sql` (incluido en el SQL de instalación), ya confirmadas,
+sin confirmación ni recuperación por correo. El rol lo asigna `seed.sql` en la tabla
+`perfiles` — no se elige ni se cambia desde ningún formulario público.
+**Contraseña de prueba para todas: `Prueba2026!`**
 
 | Rol | Correo de prueba |
 |---|---|
@@ -59,8 +76,8 @@ tabla `perfiles` desde SQL — el rol no se elige ni se cambia desde ningún for
 | encargado | encargado.rambla@inmobiliaria-rios.test |
 | proveedor | proveedor.electricidad@inmobiliaria-rios.test |
 | copropietario | copropietario@inmobiliaria-rios.test |
+| inquilino | inquilino@inmobiliaria-rios.test |
 
-La contraseña de prueba la define quien crea las cuentas y se documenta fuera del repo.
 RLS: el copropietario ve solo sus unidades, el encargado pedidos/órdenes de su edificio,
 el proveedor solo sus órdenes y compras, compras ve depósito/compras/proveedores y
 administración ve todo. Cambiar un id nunca expone filas fuera del alcance del rol.

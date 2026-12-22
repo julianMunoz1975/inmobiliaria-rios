@@ -33,9 +33,11 @@ supabase db reset        # aplica migraciones + seed.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/verificacion.sql
 ```
 
-Proyecto alojado: vincular y empujar migraciones (`supabase link`,
-`supabase db push`) y ejecutar `seed.sql` desde el SQL Editor o `psql` solo
-si se quieren los datos de demostración. La semilla es idempotente: volver a
+Proyecto alojado (`inmobiliaria-rios`, `sa-east-1`,
+`https://zsmzszmvnuuobsveidck.supabase.co`): pegar
+`instalar-en-sql-editor.sql` en el SQL Editor y ejecutar una vez, o vincular
+y empujar migraciones (`supabase link`, `supabase db push`) y ejecutar
+`usuarios_prueba.sql` + `seed.sql`. La semilla es idempotente: volver a
 ejecutarla no duplica conteos.
 
 ## Usuarios y roles
@@ -47,9 +49,12 @@ acceso hasta que administración lo activa con la RPC
 `asignar_rol_usuario` o SQL de administración. El registro público está
 deshabilitado en `config.toml`; si se habilita, el rol sigue sin ser elegible.
 
-Usuarios de prueba (crear en **Authentication → Users** con la contraseña que
-defina quien prueba; no hay contraseñas en este repositorio). Después de
-crearlos, volver a ejecutar `seed.sql` para vincular perfil, rol y relaciones:
+Usuarios de prueba: los crea `usuarios_prueba.sql` ya confirmados, con
+contraseña de prueba **`Prueba2026!`** para todas (cuentas sintéticas de
+demostración; sin confirmación ni recuperación por correo). Ejecutarlo antes
+de `seed.sql` para que la semilla vincule perfil, rol y relaciones. Todo junto
+está en `instalar-en-sql-editor.sql` (migraciones + usuarios + seed +
+verificación), listo para pegar en el SQL Editor del panel.
 
 | Email | Rol | Vínculo en la semilla |
 |---|---|---|

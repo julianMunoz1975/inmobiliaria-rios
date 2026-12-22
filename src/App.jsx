@@ -1,14 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { generarSemilla } from './domain/semilla.js';
 import {
   fmtUYU, repartirGasto, ordenUrgenteEnRojo, salidaDeposito, puedeRecibirCompra,
   facturaProveedorValida, estadoCobranza, indicador, alertaFondo, CONFIG,
 } from './domain/reglas.js';
-import { supabaseConfigurado } from './lib/supabase.js';
+import { supabase, supabaseConfigurado } from './lib/supabase.js';
+import {
+  cargarPerfil, cargarDatosReales, crearPedidoReal, salidaStockReal,
+  registrarPagoReal, alAbrirTablero,
+} from './lib/datosSupabase.js';
 
 const ROLES = {
   administracion: 'Administración', compras: 'Compras', encargado: 'Encargado',
-  proveedor: 'Proveedor', copropietario: 'Copropietario',
+  proveedor: 'Proveedor', copropietario: 'Copropietario', inquilino: 'Inquilino',
 };
 const PANTALLAS_POR_ROL = {
   administracion: ['Tablero', 'Pedidos', 'Órdenes', 'Depósito', 'Compras', 'Liquidaciones', 'Cobranzas', 'Informes'],
@@ -16,6 +20,7 @@ const PANTALLAS_POR_ROL = {
   encargado: ['Tablero', 'Pedidos', 'Órdenes'],
   proveedor: ['Tablero', 'Órdenes', 'Compras'],
   copropietario: ['Mi portal', 'Pedidos'],
+  inquilino: ['Mi portal', 'Pedidos'],
 };
 
 const badge = (estado) => {
@@ -33,7 +38,64 @@ export default function App() {
   const [pantalla, setPantalla] = useState('Tablero');
   const [mensaje, setMensaje] = useState('');
   const [edificioId, setEdificioId] = useState('ed-rambla');
-  const edificio = datos.edificios.find((e) => e.id === edificioId);
+  const [sesion, setSesion] = useState(null);
+  const [perfil, setPerfil] = useState(null);
+  const [cargando, setCargando] = useState(supabaseConfigurado);
+  const edificio = datos.edificios.find((e) => e.id === edificioId) || datos.edificios[0]
+    || { id: '', nombre: 'Sin edificio visible', unidades: 0, fondoReservaCentavos: 0, unidadesDetalle: [] };
+
+  async function recargarReales() {
+    const { datos: reales, errores } = await cargarDatosReales();
+    setDatos(reales);
+    if (reales.edificios.length) setEdificioId((actual) =>
+      reales.edificios.some((e) => e.id === actual) ? actual : reales.edificios[0].id);
+    if (errores.length) setMensaje('Aviso de datos: ' + errores.join(' · '));
+    return reales;
+  }
+
+  useEffect(() => {
+    if (!supabaseConfigurado) return undefined;
+    let vivo = true;
+    async function aplicarSesion(session) {
+      setSesion(session);
+      if (!session) { setPerfil(null); setCargando(false); return; }
+      try {
+        const p = await cargarPerfil(session.user.id);
+        if (!vivo) return;
+        setPerfil(p);
+        if (p && p.activo && p.rol) {
+          setRol(p.rol);
+          setPantalla(PANTALLAS_POR_ROL[p.rol][0]);
+          if (['administracion', 'encargado'].includes(p.rol)) await alAbrirTablero();
+          await recargarReales();
+        }
+      } catch (e) {
+        if (vivo) setMensaje(e.message);
+      } finally {
+        if (vivo) setCargando(false);
+      }
+    }
+    supabase.auth.getSession().then(({ data }) => aplicarSesion(data.session));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => aplicarSesion(session));
+    return () => { vivo = false; sub.subscription.unsubscribe(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function ingresar(e) {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    setCargando(true);
+    const { error } = await supabase.auth.signInWithPassword({
+      email: String(f.get('email')).trim(), password: String(f.get('password')),
+    });
+    if (error) { setMensaje('No pudimos ingresar: ' + error.message); setCargando(false); }
+  }
+
+  async function salir() {
+    await supabase.auth.signOut();
+    setDatos(generarSemilla());
+    setMensaje('Sesión cerrada.');
+  }
   const nombreEdificio = (id) => datos.edificios.find((e) => e.id === id)?.nombre || id;
 
   const urgentesRojo = datos.ordenes.filter((o) => ordenUrgenteEnRojo(o));
@@ -44,9 +106,23 @@ export default function App() {
     setPantalla(PANTALLAS_POR_ROL[r][0]);
   }
 
-  function nuevoPedido(e) {
+  async function nuevoPedido(e) {
     e.preventDefault();
     const f = new FormData(e.target);
+    if (supabaseConfigurado) {
+      const unidad = edificio.unidadesDetalle.find((u) => u.numero === String(f.get('unidad')).trim())
+        || edificio.unidadesDetalle[0];
+      try {
+        await crearPedidoReal({
+          edificioId: edificio.id, unidadId: unidad?.id, titulo: f.get('titulo'),
+          tipo: f.get('tipo'), urgencia: f.get('urgencia'),
+        });
+        await recargarReales();
+        setMensaje('Cargá tu pedido y te avisamos cuando esté resuelto. Pedido registrado en Supabase.');
+        e.target.reset();
+      } catch (err) { setMensaje('No se pudo cargar el pedido: ' + err.message); }
+      return;
+    }
     const pedido = {
       id: `P-${String(datos.pedidos.length + 1).padStart(4, '0')}`,
       titulo: f.get('titulo'), tipo: f.get('tipo'), edificioId, unidad: f.get('unidad'),
@@ -57,9 +133,21 @@ export default function App() {
     e.target.reset();
   }
 
-  function salida(e) {
+  async function salida(e) {
     e.preventDefault();
     const f = new FormData(e.target);
+    if (supabaseConfigurado) {
+      try {
+        const r = await salidaStockReal({
+          ordenId: f.get('orden'), insumoId: f.get('insumo'), cantidad: Number(f.get('cantidad')),
+        });
+        await recargarReales();
+        setMensaje(r && r.cantidad_faltante > 0
+          ? 'No hay insumos suficientes en el depósito: se creó una solicitud de compra y la orden quedó Esperando material.'
+          : 'Salida registrada en Supabase al costo promedio vigente.');
+      } catch (err) { setMensaje('No se pudo registrar la salida: ' + err.message); }
+      return;
+    }
     const insumo = datos.insumos.find((i) => i.id === f.get('insumo'));
     const cantidad = Number(f.get('cantidad'));
     const r = salidaDeposito(insumo, cantidad, f.get('orden'));
@@ -78,9 +166,20 @@ export default function App() {
     setMensaje(`Salida registrada a ${f.get('orden')} por ${fmtUYU(r.costoSalidaCentavos)} al costo promedio vigente.`);
   }
 
-  function registrarPago(e) {
+  async function registrarPago(e) {
     e.preventDefault();
     const f = new FormData(e.target);
+    if (supabaseConfigurado) {
+      const unidad = edificio.unidadesDetalle.find((u) => u.numero === String(f.get('unidad')).trim());
+      if (!unidad) { setMensaje('Esa unidad no está en el edificio elegido.'); return; }
+      try {
+        const r = await registrarPagoReal({ unidadId: unidad.id, monto: Number(f.get('monto')) });
+        await recargarReales();
+        setMensaje(`Pago registrado en Supabase${r && r.recibo ? ' con recibo ' + r.recibo : ''}, imputado primero a la deuda más vieja.`);
+        e.target.reset();
+      } catch (err) { setMensaje('No se pudo registrar el pago: ' + err.message); }
+      return;
+    }
     const recibo = String(datos.pagos.length + 1).padStart(4, '0');
     if (datos.pagos.some((p) => p.recibo === recibo)) { setMensaje('Ese recibo ya existe: repetir el registro no lo duplica.'); return; }
     setDatos({
@@ -92,13 +191,17 @@ export default function App() {
   }
 
   const liquidacion = useMemo(() => {
-    const liq = datos.liquidaciones.find((l) => l.edificioId === edificioId && l.mes === '2026-12');
+    const liq = datos.liquidaciones.find((l) => l.edificioId === edificio.id && l.mes === '2026-12')
+      || datos.liquidaciones.find((l) => l.edificioId === edificio.id)
+      || { estado: 'Sin liquidación', mes: '—', gastosOrdenesCentavos: 0, sueldosServiciosCentavos: 0, repartoReal: [] };
     const subtotal = liq.gastosOrdenesCentavos + liq.sueldosServiciosCentavos;
-    const fondo = Math.round(subtotal * CONFIG.fondoReservaPct / 100);
-    const total = subtotal + fondo;
-    const reparto = repartirGasto(total, edificio.unidadesDetalle);
+    const fondo = liq.fondoCentavos ?? Math.round(subtotal * CONFIG.fondoReservaPct / 100);
+    const total = liq.totalCentavos ?? (subtotal + fondo);
+    const reparto = liq.repartoReal && liq.repartoReal.length >= edificio.unidadesDetalle.length && liq.repartoReal.length
+      ? liq.repartoReal
+      : (edificio.unidadesDetalle.length ? repartirGasto(total, edificio.unidadesDetalle) : []);
     return { liq, subtotal, fondo, total, reparto };
-  }, [datos, edificioId, edificio]);
+  }, [datos, edificio]);
 
   const textoWhatsApp = `Hola, tu liquidación de este mes ya está lista en ${edificio.nombre}: total ${fmtUYU(liquidacion.total)}. Vence el día 10. Inmobiliaria Ríos.`;
   const pagosValidos = datos.pagos.filter((p) => p.estado !== 'Anulado');
@@ -121,13 +224,22 @@ export default function App() {
             <h1 className="text-xl font-bold">Inmobiliaria Ríos</h1>
             <p className="text-sm text-niebla">Administración de edificios · Cordón · Lun a vie 9 a 14</p>
           </div>
-          <label className="text-sm">Ingresar como
-            <select aria-label="Rol de prueba" className="ml-2 rounded bg-white px-2 py-1 text-tinta" value={rol} onChange={(e) => cambiarRol(e.target.value)}>
-              {Object.entries(ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </label>
+          {supabaseConfigurado ? (
+            perfil && (
+              <span className="flex items-center gap-2 text-sm">
+                {perfil.email} · {ROLES[perfil.rol] || 'sin rol'}
+                <button onClick={salir} className="rounded bg-ambar px-3 py-1 font-bold text-tinta">Salir</button>
+              </span>
+            )
+          ) : (
+            <label className="text-sm">Ingresar como
+              <select aria-label="Rol de prueba" className="ml-2 rounded bg-white px-2 py-1 text-tinta" value={rol} onChange={(e) => cambiarRol(e.target.value)}>
+                {Object.entries(ROLES).filter(([k]) => k !== 'inquilino').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+          )}
           <label className="text-sm">Edificio
-            <select aria-label="Edificio" className="ml-2 rounded bg-white px-2 py-1 text-tinta" value={edificioId} onChange={(e) => setEdificioId(e.target.value)}>
+            <select aria-label="Edificio" className="ml-2 rounded bg-white px-2 py-1 text-tinta" value={edificio.id} onChange={(e) => setEdificioId(e.target.value)}>
               {datos.edificios.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}
             </select>
           </label>
@@ -151,7 +263,27 @@ export default function App() {
         )}
         {mensaje && <p role="status" className="no-print mb-3 rounded bg-white p-3 font-semibold text-profundo">{mensaje}</p>}
 
-        {pantalla === 'Tablero' && (
+        {supabaseConfigurado && cargando && <p className="rounded bg-white p-4 shadow">Cargando tu sesión…</p>}
+
+        {supabaseConfigurado && !cargando && !sesion && (
+          <section aria-label="Ingresar" className="mx-auto max-w-md rounded bg-white p-5 shadow">
+            <h2 className="mb-1 text-2xl font-bold text-profundo">Ingresar</h2>
+            <p className="mb-4 text-sm">Usá tu cuenta de prueba por rol (documentadas en el README). El rol vive en tu perfil, no se elige acá.</p>
+            <form onSubmit={ingresar} className="grid gap-3">
+              <label>Correo<input required type="email" name="email" autoComplete="username" className="mt-1 w-full rounded border p-2" placeholder="administracion@inmobiliaria-rios.test" /></label>
+              <label>Contraseña<input required type="password" name="password" autoComplete="current-password" className="mt-1 w-full rounded border p-2" /></label>
+              <button className="rounded bg-profundo px-4 py-2 font-bold text-white">Ingresar</button>
+            </form>
+          </section>
+        )}
+
+        {supabaseConfigurado && !cargando && sesion && (!perfil || !perfil.activo || !perfil.rol) && (
+          <p className="rounded border border-ambar bg-white p-4">
+            Tu cuenta todavía no tiene rol activo. Administración tiene que asignártelo en perfiles; sin rol no se ve ningún dato.
+          </p>
+        )}
+
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Tablero' && (
           <section aria-label="Tablero de administración">
             <h2 className="mb-3 text-2xl font-bold text-profundo">Tablero de administración · Parte del día</h2>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -186,7 +318,7 @@ export default function App() {
           </section>
         )}
 
-        {pantalla === 'Pedidos' && (
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Pedidos' && (
           <section aria-label="Pedidos">
             <h2 className="mb-3 text-2xl font-bold text-profundo">Pedidos</h2>
             <form onSubmit={nuevoPedido} className="no-print mb-4 grid gap-2 rounded bg-white p-4 shadow sm:grid-cols-5">
@@ -205,7 +337,7 @@ export default function App() {
           </section>
         )}
 
-        {pantalla === 'Órdenes' && (
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Órdenes' && (
           <section aria-label="Órdenes de trabajo">
             <h2 className="mb-3 text-2xl font-bold text-profundo">Órdenes de trabajo</h2>
             <Tabla cabeceras={['Orden', 'Título', 'Edificio', 'Ámbito', 'Estado', 'Responsable', 'Costo']}>
@@ -221,13 +353,13 @@ export default function App() {
           </section>
         )}
 
-        {pantalla === 'Depósito' && (
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Depósito' && (
           <section aria-label="Depósito">
             <h2 className="mb-3 text-2xl font-bold text-profundo">Depósito de insumos</h2>
             <form onSubmit={salida} className="no-print mb-4 grid gap-2 rounded bg-white p-4 shadow sm:grid-cols-4">
               <label>Insumo<select name="insumo" className="mt-1 w-full rounded border p-2">{datos.insumos.map((i) => <option key={i.id} value={i.id}>{i.nombre} (stock {i.stock})</option>)}</select></label>
               <label>Cantidad<input required type="number" min="1" name="cantidad" className="mt-1 w-full rounded border p-2" /></label>
-              <label>Orden<select name="orden" className="mt-1 w-full rounded border p-2">{datos.ordenes.slice(0, 10).map((o) => <option key={o.id} value={o.id}>{o.id} · {o.titulo}</option>)}</select></label>
+              <label>Orden<select name="orden" className="mt-1 w-full rounded border p-2">{datos.ordenes.slice(0, 10).map((o) => <option key={o.id} value={o.uuid || o.id}>{o.id} · {o.titulo}</option>)}</select></label>
               <button className="self-end rounded bg-profundo px-4 py-2 font-bold text-white">Registrar salida</button>
             </form>
             <Tabla cabeceras={['Insumo', 'Stock', 'Mínimo', 'Costo promedio', 'Estado']}>
@@ -239,7 +371,7 @@ export default function App() {
           </section>
         )}
 
-        {pantalla === 'Compras' && (
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Compras' && (
           <section aria-label="Compras y proveedores">
             <h2 className="mb-3 text-2xl font-bold text-profundo">Compras y proveedores</h2>
             <Tabla cabeceras={['Compra', 'Título', 'Monto', 'Presupuestos', 'Estado', 'Control']}>
@@ -259,9 +391,9 @@ export default function App() {
           </section>
         )}
 
-        {pantalla === 'Liquidaciones' && (
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Liquidaciones' && (
           <section aria-label="Liquidación mensual">
-            <h2 className="mb-1 text-2xl font-bold text-profundo">Liquidación · {edificio.nombre} · 2026-12 ({liquidacion.liq.estado})</h2>
+            <h2 className="mb-1 text-2xl font-bold text-profundo">Liquidación · {edificio.nombre} · {liquidacion.liq.mes} ({liquidacion.liq.estado})</h2>
             <p className="mb-3">Tu liquidación de este mes ya está lista. Meses 2026-09 a 2026-11 cerrados y bloqueados: un gasto tardío pasa al mes siguiente con su nota.</p>
             <div className="mb-4 grid gap-3 sm:grid-cols-4">
               {[['Gastos de órdenes cerradas', liquidacion.liq.gastosOrdenesCentavos], ['Sueldos y servicios', liquidacion.liq.sueldosServiciosCentavos],
@@ -292,7 +424,7 @@ export default function App() {
           </section>
         )}
 
-        {pantalla === 'Cobranzas' && (
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Cobranzas' && (
           <section aria-label="Cobranzas">
             <h2 className="mb-3 text-2xl font-bold text-profundo">Cobranzas · vence el día 10 · recargo 2 % mensual</h2>
             <form onSubmit={registrarPago} className="no-print mb-4 grid gap-2 rounded bg-white p-4 shadow sm:grid-cols-3">
@@ -314,7 +446,7 @@ export default function App() {
           </section>
         )}
 
-        {pantalla === 'Informes' && (
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Informes' && (
           <section aria-label="Informes">
             <h2 className="mb-3 text-2xl font-bold text-profundo">Informes</h2>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -327,7 +459,7 @@ export default function App() {
           </section>
         )}
 
-        {pantalla === 'Mi portal' && (
+        {(!supabaseConfigurado || (sesion && perfil && perfil.activo && perfil.rol)) && pantalla === 'Mi portal' && (
           <section aria-label="Portal del copropietario">
             <h2 className="mb-3 text-2xl font-bold text-profundo">Mi portal · {edificio.nombre}</h2>
             <p className="mb-3">Tu liquidación de este mes ya está lista. Ves solo tu unidad: con RLS, cambiar un identificador nunca muestra la liquidación de otra unidad.</p>
