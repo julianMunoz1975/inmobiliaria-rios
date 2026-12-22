@@ -54,11 +54,11 @@ tabla `perfiles` desde SQL — el rol no se elige ni se cambia desde ningún for
 
 | Rol | Correo de prueba |
 |---|---|
-| administración | administracion@rios.example.com |
-| compras | compras@rios.example.com |
-| encargado | encargado@rios.example.com |
-| proveedor | proveedor@rios.example.com |
-| copropietario | copropietario@rios.example.com |
+| administración | administracion@inmobiliaria-rios.test |
+| compras | compras@inmobiliaria-rios.test |
+| encargado | encargado.rambla@inmobiliaria-rios.test |
+| proveedor | proveedor.electricidad@inmobiliaria-rios.test |
+| copropietario | copropietario@inmobiliaria-rios.test |
 
 La contraseña de prueba la define quien crea las cuentas y se documenta fuera del repo.
 RLS: el copropietario ve solo sus unidades, el encargado pedidos/órdenes de su edificio,
